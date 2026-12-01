@@ -727,7 +727,7 @@ $('tdfile').onchange=async()=>{
       dataSaldo:/^\d{4}-\d{2}-\d{2}$/.test(i.dataSaldo)?i.dataSaldo:today(),atualizado:ts,criado:ts};
     if(i.venc)doc.venc=String(i.venc).slice(0,10);if(Number(i.investido))doc.investido=Number(i.investido);if(i.taxaEstimada)doc.taxaEstimada=true;
     const old=tits.find(t=>t.nome.toLowerCase()===nome.toLowerCase());
-    if(old){const {id,...body}=old;await db.collection('tesouro').doc(id).set({...body,saldo,dataSaldo:doc.dataSaldo,atualizado:ts,investido:Math.round(tdNow(old).p*100)/100});atual++}
+    if(old){const {id,...body}=old;await db.collection('tesouro').doc(id).set({...body,...(i.taxaEstimada||i.taxa==null?{}:{taxa:Number(i.taxa)||0,taxaEstimada:false}),saldo,dataSaldo:doc.dataSaldo,atualizado:ts,investido:Math.round(tdNow(old).p*100)/100});atual++}
     else{await db.collection('tesouro').doc().set(doc);novos++}}
     toast(`${novos} título${novos===1?'':'s'} adicionado${novos===1?'':'s'}`+(atual?`, ${atual} atualizado${atual===1?'':'s'}`:'')+'.');
   }catch(err){toast('Não salvou. Tente de novo.')}
