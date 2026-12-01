@@ -129,6 +129,13 @@ summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:
 .cx .r span:last-child,.cx .g span:last-child{white-space:nowrap;text-align:right}
 .cx .r small{display:block;color:var(--mute);font-size:13px;font-weight:400}
 .foot{font-size:13px;color:var(--mute);margin-top:18px}
+.tabs{display:grid;grid-template-columns:1fr 1fr;gap:4px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:4px;margin-bottom:12px}
+.tabs button{min-height:44px;border:0;border-radius:10px;background:transparent;font-weight:600}
+.tabs button[aria-selected=true]{background:var(--ink);color:var(--bg)}
+.mon[hidden]{display:none}
+.top .r b{font-weight:800}
+#tits{grid-template-columns:minmax(0,1fr)}
+.pot .acts.wrap{margin-top:8px}
 @media(prefers-reduced-motion:reduce){.bar i,.toast{transition:none}}
 </style>
 </head>
@@ -143,6 +150,12 @@ summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:
     </div>
   </header>
 
+  <nav class="tabs" role="tablist" aria-label="Seções">
+    <button role="tab" id="tabmes" aria-controls="pmes" aria-selected="true">Meu mês</button>
+    <button role="tab" id="tabtd" aria-controls="ptd" aria-selected="false">Tesouro Direto</button>
+  </nav>
+
+  <div id="pmes" role="tabpanel" aria-labelledby="tabmes">
   <section class="top" aria-label="Sobra do mês">
     <div class="l">Sobra do mês</div>
     <div class="n" id="sobra">R$ 0,00</div>
@@ -226,6 +239,61 @@ summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:
     <button class="btn" id="bkup">Restaurar backup</button>
     <button class="btn" id="csvall">Baixar planilha (todos os meses)</button>
     <input type="file" id="bkfile" accept="application/json,.json" hidden>
+  </div>
+
+  </div>
+
+  <div id="ptd" role="tabpanel" aria-labelledby="tabtd" hidden>
+  <section class="top" aria-label="Projeção do Tesouro Direto">
+    <div class="l">Tesouro Direto hoje (estimado)</div>
+    <div class="n" id="tdhoje">R$ 0,00</div>
+    <div class="bar"><i id="tdbar" style="width:0%"></i></div>
+    <div id="tdlines"></div>
+    <p class="tip" id="tdtip"></p>
+  </section>
+
+  <form class="dep" id="apform" style="margin-top:0">
+    <label>Valor do aporte<input id="apv" inputmode="decimal" autocomplete="off" placeholder="0,00"></label>
+    <label>Data<input id="apd" type="date"></label>
+    <label style="grid-column:1/-1">Em qual título<select id="apt"></select></label>
+    <button class="btn pri" type="submit">Registrar aporte</button>
+  </form>
+
+  <h2>Valor na retirada</h2>
+  <form class="dep" id="retform" style="grid-template-columns:minmax(0,1fr)">
+    <label>Quando pretende retirar<input id="retd" type="month"></label>
+  </form>
+  <div class="cx" id="ret"></div>
+
+  <h2>Caminho até a meta</h2>
+  <div class="cx" id="marcos"></div>
+
+  <h2>Meus títulos</h2>
+  <div class="pots" id="tits"></div>
+  <details id="addtitbox">
+    <summary>Adicionar título</summary>
+    <form class="dep" id="titform" style="margin-top:4px">
+      <label style="grid-column:1/-1">Nome<input id="titn" maxlength="40" placeholder="Ex.: Tesouro IPCA+ 2035"></label>
+      <label>Tipo<select id="titt"><option value="ipca">IPCA+</option><option value="selic">Selic</option><option value="pre">Prefixado</option></select></label>
+      <label><span id="titxl">Taxa (% ao ano acima do IPCA)</span><input id="titx" inputmode="decimal" autocomplete="off" placeholder="6,5"></label>
+      <label>Valor atual (saldo hoje)<input id="tits0" inputmode="decimal" autocomplete="off" placeholder="0,00"></label>
+      <label>Quanto você aplicou (opcional)<input id="titi" inputmode="decimal" autocomplete="off" placeholder="igual ao saldo"></label>
+      <label>Ano de vencimento (opcional)<input id="titv" inputmode="numeric" maxlength="4" placeholder="2035"></label>
+      <button class="btn pri" type="submit">Salvar título</button>
+    </form>
+  </details>
+
+  <details>
+    <summary>Aportes feitos</summary>
+    <div class="cx" id="aplist"></div>
+  </details>
+
+  <details id="tdcfgbox">
+    <summary>Premissas da projeção</summary>
+    <div class="set" id="tdset"></div>
+    <button class="btn pri" id="savetd">Salvar premissas</button>
+  </details>
+  <p class="foot">É uma estimativa: as taxas futuras de Selic e IPCA mudam, e o valor de venda antes do vencimento pode ser diferente (marcação a mercado). Atualize o saldo de cada título com o valor do app do banco de vez em quando para a conta ficar precisa. O backup da aba “Meu mês” também guarda o Tesouro.</p>
   </div>
 
   <p class="foot">Para instalar: no iPhone, abra no Safari, toque em Compartilhar e em “Adicionar à Tela de Início”. No Android, abra no Chrome, toque no menu ⋮ e em “Instalar app”.</p>
@@ -539,9 +607,179 @@ $('csvall').onclick=()=>{
   const lines=['data;categoria;valor;descricao'].concat(all.map(r=>[r.data,catOf(r.cat).nome+(r.item?' · '+itemName(r.item):''),(Number(r.valor)||0).toFixed(2).replace('.',','),'"'+String(r.nota||'').replace(/"/g,'""')+'"'].join(';')));
   dl('projeto-milho-gastos-'+today()+'.csv','\ufeff'+lines.join('\n'),'text/csv');
 };
+// ---------- Aba Tesouro Direto ----------
+let tits=[],aps=[],tdP={selic:10.5,ipca:4,custodia:0.2,ir:15,meta:1000000,aporte:null,novos:'media',retirada:null};
+const pnum=s=>{s=String(s??'').replace(/\s|%|R\$/g,'');if(!s)return null;if(s.includes(','))s=s.replace(/\./g,'').replace(',','.');const v=parseFloat(s);return isFinite(v)?v:null};
+const fmtN=v=>(Number(v)||0).toLocaleString('pt-BR',{maximumFractionDigits:2});
+const TIPO={ipca:'IPCA+',selic:'Selic',pre:'Prefixado'};
+const yrsBetween=(a,b)=>Math.max(0,(new Date(b+'T12:00')-new Date(String(a).slice(0,10)+'T12:00'))/(365.25*864e5));
+// taxa anual nominal líquida de custódia
+function tdRate(t){
+  const s=tdP.selic/100,i=tdP.ipca/100,x=(Number(t.taxa)||0)/100;
+  const a=t.tipo==='selic'?s+x:t.tipo==='ipca'?(1+i)*(1+x)-1:x;
+  return a-tdP.custodia/100;
+}
+const mRate=a=>Math.pow(1+a,1/12)-1;
+// valor estimado hoje e quanto foi aplicado, por título
+function tdNow(t){
+  const r=tdRate(t),h=today();let v=(Number(t.saldo)||0)*Math.pow(1+r,yrsBetween(t.dataSaldo,h)),p=Number(t.investido)||Number(t.saldo)||0;
+  aps.filter(a=>a.titulo===t.id&&(a.criado||'')>(t.atualizado||'')).forEach(a=>{const x=Number(a.valor)||0;p+=x;v+=x*Math.pow(1+r,yrsBetween(a.data,h))});
+  return {v,p};
+}
+function aporteMensal(){
+  if(tdP.aporte!=null)return {v:tdP.aporte,auto:false};
+  const m={};aps.forEach(a=>{const k=String(a.data).slice(0,7);m[k]=(m[k]||0)+(Number(a.valor)||0)});
+  const ks=Object.keys(m).sort().slice(-3);
+  return {v:ks.length?ks.reduce((s,k)=>s+m[k],0)/ks.length:0,auto:true,n:ks.length};
+}
+const netOf=(v,p)=>v-Math.max(0,v-p)*tdP.ir/100;
+// simula mês a mês; devolve função de consulta e o mês em que bate cada alvo
+function simulate(extra){
+  const ap=aporteMensal().v+(extra||0);
+  const now=tits.map(t=>({...tdNow(t),rm:mRate(tdRate(t))}));
+  const tot=now.reduce((s,b)=>s+b.v,0);
+  let rn;const pick=tits.find(t=>t.id===tdP.novos);
+  if(pick)rn=mRate(tdRate(pick));else rn=tot?now.reduce((s,b)=>s+b.v*b.rm,0)/tot:(tits.length?now.reduce((s,b)=>s+b.rm,0)/now.length:mRate(tdP.selic/100-tdP.custodia/100));
+  const bs=now.map(b=>({v:b.v,p:b.p,rm:b.rm})).concat([{v:0,p:0,rm:rn}]);
+  const series=[{v:tot,p:now.reduce((s,b)=>s+b.p,0)}];
+  const retN=retMonths(),max=Math.max(retN,1200),meta=tdP.meta;let hit=null;
+  for(let n=1;n<=max;n++){
+    bs.forEach(b=>{b.v*=1+b.rm});bs[bs.length-1].v+=ap;bs[bs.length-1].p+=ap;
+    const v=bs.reduce((s,b)=>s+b.v,0),p=bs.reduce((s,b)=>s+b.p,0);series.push({v,p});
+    if(hit===null&&netOf(v,p)>=meta)hit=n;
+    if(hit!==null&&n>=retN&&n>=hit+1)break;
+  }
+  if(netOf(series[0].v,series[0].p)>=meta)hit=0;
+  const at=n=>series[Math.min(n,series.length-1)];
+  const first=goal=>{for(let n=0;n<series.length;n++)if(netOf(series[n].v,series[n].p)>=goal)return n;return null};
+  return {ap,rn,tot,series,hit,at,first};
+}
+const monthsTxt=n=>{const y=Math.floor(n/12),m=n%12;return [y?y+(y===1?' ano':' anos'):'',m?m+(m===1?' mês':' meses'):''].filter(Boolean).join(' e ')||'agora'};
+const addMonthsLabel=n=>{const d=new Date();d.setDate(1);d.setMonth(d.getMonth()+n);return d.toLocaleDateString('pt-BR',{month:'long',year:'numeric'})};
+function retDefault(){const d=new Date();return (d.getFullYear()+20)+'-'+pad(d.getMonth()+1)}
+function retMonths(){const r=tdP.retirada||retDefault();const [y,m]=r.split('-').map(Number);const d=new Date();return Math.max(0,(y-d.getFullYear())*12+(m-1-d.getMonth()))}
+function renderTd(){
+  const S=simulate(),meta=tdP.meta,AP=aporteMensal(),nowNet=netOf(S.series[0].v,S.series[0].p);
+  $('tdhoje').textContent=brl(S.tot);
+  $('tdbar').style.width=Math.min(100,nowNet/meta*100).toFixed(1)+'%';
+  const quando=S.hit===null?'mais de 100 anos':S.hit===0?'meta atingida':monthsTxt(S.hit);
+  $('tdlines').innerHTML=`<div class="r"><span>Chega a ${brl(meta).replace(',00','')} em</span><span><b>${esc(quando)}</b></span></div>`+
+    (S.hit?`<div class="r"><span>Previsão</span><span>${esc(addMonthsLabel(S.hit))}</span></div>`:'')+
+    `<div class="r"><span>Faltam (líquido de IR)</span><span>${brl(Math.max(0,meta-nowNet))}</span></div>`+
+    `<div class="r"><span>Aporte mensal considerado</span><span>${brl(S.ap)}</span></div>`;
+  $('tdtip').textContent=!tits.length?'Comece cadastrando seus títulos em “Meus títulos”, mais abaixo.':
+    AP.auto?(AP.n?`Aporte mensal = média dos aportes registrados ${AP.n===1?'no último mês':'nos últimos '+AP.n+' meses'}. Dá para fixar um valor em “Premissas da projeção”.`:'Nenhum aporte registrado ainda: a projeção considera só o que já está investido.'):
+    'Aporte mensal fixado em “Premissas da projeção”.';
+  if(S.hit>0&&S.hit<1200){const real=meta/Math.pow(1+tdP.ipca/100,S.hit/12);$('tdtip').textContent+=` Com IPCA de ${fmtN(tdP.ipca)}% ao ano, ${brl(meta).replace(',00','')} em ${addMonthsLabel(S.hit)} compram o que ${brl(real)} compram hoje.`}
+  // aporte: título
+  const sel=$('apt'),keep=sel.value;
+  sel.innerHTML=tits.length?tits.map(t=>`<option value="${esc(t.id)}">${esc(t.nome)}</option>`).join(''):'<option value="">Cadastre um título primeiro</option>';
+  if(tits.some(t=>t.id===keep))sel.value=keep;else{const last=aps.slice().sort((a,b)=>(b.criado||'').localeCompare(a.criado||'')).find(a=>tits.some(t=>t.id===a.titulo));if(last)sel.value=last.titulo}
+  // retirada
+  const rn=retMonths(),R=S.at(rn),ir=Math.max(0,R.v-R.p)*tdP.ir/100,liq=R.v-ir,real=liq/Math.pow(1+tdP.ipca/100,rn/12);
+  $('retd').value=tdP.retirada||retDefault();
+  $('ret').innerHTML=`<div class="r"><span>Valor bruto<small>daqui a ${esc(monthsTxt(rn))}</small></span><span><b>${brl(R.v)}</b></span></div>`+
+    `<div class="r"><span>Total que você terá aplicado</span><span>${brl(R.p)}</span></div>`+
+    `<div class="r"><span>Imposto de renda estimado<small>${fmtN(tdP.ir)}% sobre o rendimento</small></span><span>− ${brl(ir)}</span></div>`+
+    `<div class="g"><span>Valor líquido na retirada</span><span>${brl(liq)}</span></div>`+
+    `<div class="r"><span>Em dinheiro de hoje<small>descontando IPCA de ${fmtN(tdP.ipca)}% ao ano</small></span><span>${brl(real)}</span></div>`;
+  // marcos
+  const ms=[0.25,0.5,0.75,1].map(f=>meta*f);
+  $('marcos').innerHTML=ms.map(g=>{const n=S.first(g);return `<div class="r"><span>${brl(g).replace(',00','')}<small>líquido de IR</small></span><span>${n===null?'mais de 100 anos':n===0?'já chegou':esc(addMonthsLabel(n))}<small>${n?esc(monthsTxt(n)):''}</small></span></div>`}).join('')+
+    (S.hit>0?`<div class="r"><span>Se aportar ${brl(500)} a mais por mês</span><span>${(()=>{const h=simulate(500).hit;return h===null?'mais de 100 anos':esc(monthsTxt(h))})()}</span></div>`:'');
+  // títulos
+  $('tits').innerHTML=tits.length?tits.map(t=>{
+    const n=tdNow(t),r=tdRate(t)+tdP.custodia/100;
+    const tx=t.tipo==='selic'?'Selic'+(Number(t.taxa)?' + '+fmtN(t.taxa)+'%':''):t.tipo==='ipca'?'IPCA + '+fmtN(t.taxa)+'%':fmtN(t.taxa)+'% ao ano';
+    let x=`<div class="pot"><div class="l">${esc(t.nome)}</div><div class="n">${brl(n.v)}</div><div class="s">${esc(tx)} · cerca de ${fmtN(r*100)}% ao ano${t.venc?' · vence em '+esc(t.venc):''}</div><div class="s">saldo informado em ${esc(new Date(t.dataSaldo+'T12:00').toLocaleDateString('pt-BR'))}</div>`;
+    if(tdEditing===t.id)x+=`<form data-t="${esc(t.id)}"><label>Saldo de hoje (do app do banco)<input name="v" inputmode="decimal" autocomplete="off" value="${esc(n.v.toFixed(2).replace('.',','))}"></label><label>Taxa (% ao ano)<input name="x" inputmode="decimal" autocomplete="off" value="${esc(String(t.taxa).replace('.',','))}"></label><div class="acts"><button class="btn pri" type="submit">Salvar</button><button class="btn" type="button" data-tcancel>Cancelar</button></div></form>`;
+    else x+=`<div class="up acts wrap"><button class="btn" data-tedit="${esc(t.id)}">Atualizar saldo</button><button class="btn" data-tdel="${esc(t.id)}">Remover</button></div>`;
+    return x+'</div>'}).join(''):'<p class="empty">Nenhum título cadastrado.</p>';
+  // aportes
+  $('aplist').innerHTML=aps.slice().sort((x,y)=>(y.data||'').localeCompare(x.data||'')||(y.criado||'').localeCompare(x.criado||'')).map(a=>{const t=tits.find(z=>z.id===a.titulo);const [yy,mm,dd]=String(a.data).split('-').map(Number);
+    return `<div class="r"><span>${esc(new Date(yy,mm-1,dd).toLocaleDateString('pt-BR'))}<small>${esc(t?t.nome:'título removido')}</small></span><span>${brl(a.valor)} <button class="del" data-ap="${esc(a.id)}" aria-label="Apagar aporte">×</button></span></div>`}).join('')||'<p class="empty">Nenhum aporte ainda.</p>';
+}
+let tdEditing=null;
+function renderTdSet(){
+  const f=(k,l,v)=>`<label>${l}<input data-k="${k}" inputmode="decimal" value="${esc(v)}"></label>`;
+  $('tdset').innerHTML=f('selic','Selic média esperada (% ao ano)',fmtN(tdP.selic))+f('ipca','IPCA médio esperado (% ao ano)',fmtN(tdP.ipca))+
+    f('custodia','Taxa de custódia B3 (% ao ano)',fmtN(tdP.custodia))+f('ir','Imposto de renda no resgate (%)',fmtN(tdP.ir))+
+    f('meta','Meta (R$)',fmtN(tdP.meta))+`<label>Aporte mensal planejado (R$)<input data-k="aporte" inputmode="decimal" placeholder="automático" value="${tdP.aporte==null?'':esc(fmtN(tdP.aporte))}"></label>`+
+    `<label>Novos aportes rendem como<select data-k="novos" style="width:auto;max-width:12em;height:42px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font:16px Overpass,sans-serif"><option value="media">Média da carteira</option>${tits.map(t=>`<option value="${esc(t.id)}"${tdP.novos===t.id?' selected':''}>${esc(t.nome)}</option>`).join('')}</select></label>`+
+    `<p class="hint" style="margin:0">Deixe o aporte em branco para usar a média dos últimos aportes registrados. O IR de 15% vale para resgates depois de 2 anos.</p>`;
+}
+async function saveTdP(next){
+  if(!db){toast('Este navegador não deixa salvar dados.');return false}
+  try{await db.doc('config/tesouro').set(next);return true}catch(e){toast('Não salvou. Tente de novo.');return false}
+}
+$('apd').value=today();
+$('titt').onchange=()=>{$('titxl').textContent={ipca:'Taxa (% ao ano acima do IPCA)',selic:'Taxa acima da Selic (% ao ano)',pre:'Taxa (% ao ano)'}[$('titt').value];$('titx').placeholder=$('titt').value==='selic'?'0,1':$('titt').value==='pre'?'12':'6,5'};
+$('titform').addEventListener('submit',async e=>{
+  e.preventDefault();if(!db){toast('Este navegador não deixa salvar dados.');return}
+  const nome=$('titn').value.trim().slice(0,40),saldo=parse($('tits0').value),taxa=pnum($('titx').value),inv=parse($('titi').value),venc=$('titv').value.trim();
+  if(!nome){toast('Dê um nome ao título.');$('titn').focus();return}
+  if(!saldo){toast('Digite o saldo atual do título.');$('tits0').focus();return}
+  if(taxa===null&&$('titt').value!=='selic'){toast('Digite a taxa do título.');$('titx').focus();return}
+  const ref=db.collection('tesouro').doc(),doc={nome,tipo:$('titt').value,taxa:taxa||0,saldo,dataSaldo:today(),atualizado:new Date().toISOString(),criado:new Date().toISOString()};
+  if(inv)doc.investido=inv;if(/^\d{4}$/.test(venc))doc.venc=venc;
+  try{await ref.set(doc);['titn','tits0','titx','titi','titv'].forEach(i=>$(i).value='');$('addtitbox').open=false;toast(nome+' cadastrado.',()=>ref.delete())}catch(err){toast('Não salvou. Tente de novo.')}
+});
+$('apform').addEventListener('submit',async e=>{
+  e.preventDefault();if(!db){toast('Este navegador não deixa salvar dados.');return}
+  const v=parse($('apv').value),t=$('apt').value;
+  if(!tits.length){toast('Cadastre um título primeiro.');$('addtitbox').open=true;$('titn').focus();return}
+  if(!v){toast('Digite o valor do aporte.');$('apv').focus();return}
+  const before=simulate().hit;
+  const ref=db.collection('aportes').doc();
+  try{await ref.set({valor:v,titulo:t,data:$('apd').value||today(),criado:new Date().toISOString()});
+    $('apv').value='';$('apd').value=today();
+    const after=simulate().hit;let msg=brl(v)+' registrado.';
+    if(after!==null)msg+=after===0?' Meta atingida!':' Meta em '+monthsTxt(after)+(before!==null&&before>after?' ('+monthsTxt(before-after)+' a menos)':'')+'.';
+    toast(msg,()=>ref.delete())}catch(err){toast('Não salvou. Tente de novo.')}
+});
+$('retd').addEventListener('change',async()=>{const v=$('retd').value;if(!/^\d{4}-\d{2}$/.test(v))return;const next={...tdP,retirada:v};if(await saveTdP(next)){tdP=next;renderTd()}});
+$('tits').onclick=async e=>{
+  const ed=e.target.closest('[data-tedit]');
+  if(ed){tdEditing=ed.dataset.tedit;renderTd();const i=$('tits').querySelector('form input');if(i){i.focus();i.select()}return}
+  if(e.target.closest('[data-tcancel]')){tdEditing=null;renderTd();return}
+  const b=e.target.closest('[data-tdel]');if(!b)return;
+  if(!b.classList.contains('sure')){b.classList.add('sure','del');b.textContent='Remover mesmo?';setTimeout(()=>{if(b.isConnected){b.classList.remove('sure','del');b.textContent='Remover'}},3000);return}
+  const t=tits.find(x=>x.id===b.dataset.tdel);if(!t)return;
+  try{await db.collection('tesouro').doc(t.id).delete();const {id,...body}=t;toast(t.nome+' removido',()=>db.collection('tesouro').doc(id).set(body))}catch(err){toast('Não removeu. Tente de novo.')}
+};
+$('tits').addEventListener('submit',async e=>{
+  e.preventDefault();const f=e.target,t=tits.find(x=>x.id===f.dataset.t);if(!t)return;
+  const v=parse(f.elements.v.value),x=pnum(f.elements.x.value);
+  if(!v){toast('Digite o saldo de hoje.');return}
+  const n=tdNow(t),next={...t,saldo:v,dataSaldo:today(),atualizado:new Date().toISOString(),investido:Math.round(n.p*100)/100,taxa:x===null?t.taxa:x};delete next.id;
+  try{await db.collection('tesouro').doc(t.id).set(next);tdEditing=null;toast('Saldo atualizado.')}catch(err){toast('Não salvou. Tente de novo.')}
+});
+$('aplist').onclick=async e=>{
+  const b=e.target.closest('[data-ap]');if(!b)return;
+  if(!b.classList.contains('sure')){b.classList.add('sure');b.textContent='Apagar';setTimeout(()=>{if(b.isConnected){b.classList.remove('sure');b.textContent='×'}},3000);return}
+  const a=aps.find(x=>x.id===b.dataset.ap);
+  try{await db.collection('aportes').doc(b.dataset.ap).delete();if(a){const {id,...body}=a;toast('Aporte apagado',()=>db.collection('aportes').doc(id).set(body))}}catch(err){toast('Não apagou. Tente de novo.')}
+};
+$('savetd').onclick=async()=>{
+  const next={...tdP};
+  document.querySelectorAll('#tdset [data-k]').forEach(i=>{const k=i.dataset.k;
+    if(k==='novos')next.novos=i.value;
+    else if(k==='aporte'){const v=pnum(i.value);next.aporte=v===null?null:Math.max(0,v)}
+    else{const v=pnum(i.value);if(v!==null&&v>=0)next[k]=v}});
+  if(!(next.meta>0))next.meta=1000000;
+  if(await saveTdP(next)){tdP=next;renderTd();renderTdSet();toast('Premissas salvas.')}
+};
+function showTab(k){
+  const td=k==='td';$('tabtd').setAttribute('aria-selected',td);$('tabmes').setAttribute('aria-selected',!td);
+  $('ptd').hidden=!td;$('pmes').hidden=td;document.querySelector('.mon').hidden=td;
+  try{localStorage.setItem(LS+':aba',k)}catch(e){}
+}
+$('tabmes').onclick=()=>showTab('mes');$('tabtd').onclick=()=>showTab('td');
+$('tabmes').parentNode.addEventListener('keydown',e=>{if(e.key==='ArrowRight'||e.key==='ArrowLeft'){const td=$('tabmes').getAttribute('aria-selected')==='true';showTab(td?'td':'mes');$(td?'tabtd':'tabmes').focus()}});
+try{if(location.hash==='#tesouro'||localStorage.getItem(LS+':aba')==='td')showTab('td')}catch(e){}
 if('serviceWorker' in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
 
-render();renderSet();renderPots();renderCx();renderCxSet();
+render();renderSet();renderPots();renderCx();renderCxSet();renderTd();renderTdSet();
 (async()=>{
   try{localStorage.setItem(LS+':t','1');localStorage.removeItem(LS+':t');db=localDb}catch(e){db=null}
   if(!db){status='Este navegador não deixa salvar dados. Tente abrir no Safari ou no Chrome, fora da navegação anônima.';render();return}
@@ -561,6 +799,9 @@ render();renderSet();renderPots();renderCx();renderCxSet();
     if(s.exists)saldos={...saldos,...s.data()};
     if(!editing)renderPots();
   },()=>{});
+  db.collection('tesouro').onSnapshot(s=>{tits=s.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(a.criado||'').localeCompare(b.criado||''));renderTd();renderTdSet()},()=>{});
+  db.collection('aportes').onSnapshot(s=>{aps=s.docs.map(d=>({id:d.id,...d.data()}));renderTd()},()=>{});
+  db.doc('config/tesouro').onSnapshot(s=>{if(s.exists)tdP={...tdP,...s.data()};renderTd();renderTdSet()},()=>{});
   subscribe();
 })();
 }
