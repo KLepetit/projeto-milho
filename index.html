@@ -79,6 +79,9 @@ details{margin-top:14px;border-top:1px solid var(--line);padding-top:4px}
 summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center}
 .set{display:grid;gap:6px;padding-bottom:8px}
 .set label{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:15px}
+.nv input{width:100%;height:44px;border:1px solid var(--line);border-radius:8px;padding:0 10px;font:16px Overpass,sans-serif;background:var(--bg);color:var(--ink);margin:2px 0 8px}
+.nv label{display:block;font-size:15px}
+#nvinfo.err{color:var(--mag);font-weight:600}
 .set input{width:7.5em;height:42px;border:1px solid var(--line);border-radius:8px;padding:0 8px;font:16px Overpass,sans-serif;text-align:right;background:var(--bg);color:var(--ink)}
 .pots{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:8px}
 .pot{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;display:flex;flex-direction:column}
@@ -232,6 +235,23 @@ summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:
     <button class="btn pri" id="savecfg">Salvar orçamento</button>
   </details>
 
+  <h2>Guardar na nuvem</h2>
+  <p class="cxlead" id="nvinfo">Desligado. Ligue o cofre online para os dados ficarem salvos fora do celular.</p>
+  <details id="nvbox">
+    <summary id="nvsum">Ligar o cofre online</summary>
+    <div class="nv" id="nvform">
+      <label for="nvtok">Chave de acesso do GitHub</label>
+      <input id="nvtok" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="github_pat_…">
+      <label for="nvrepo">Nome do cofre</label>
+      <input id="nvrepo" autocomplete="off" autocapitalize="off" spellcheck="false" value="projeto-milho-dados">
+    </div>
+    <div class="tools">
+      <button class="btn pri" id="nvon">Ligar</button>
+      <button class="btn" id="nvnow" hidden>Sincronizar agora</button>
+      <button class="btn" id="nvoff" hidden>Desligar</button>
+    </div>
+  </details>
+
   <h2>Backup</h2>
   <p class="cxlead" id="bkinfo">Os registros ficam guardados só neste aparelho. Faça um backup de vez em quando.</p>
   <div class="tools" style="margin-top:10px">
@@ -351,7 +371,7 @@ const catOf=id=>CATS.find(c=>c.id===id)||{id,nome:'Outros',teto:0};
 const LS='projetomilho:v1';
 const loadStore=()=>{try{return JSON.parse(localStorage.getItem(LS))||{}}catch(e){return {}}};
 let store=loadStore();const subs=new Set();
-const saveStore=()=>{localStorage.setItem(LS,JSON.stringify(store));subs.forEach(f=>f())};
+const saveStore=()=>{localStorage.setItem(LS,JSON.stringify(store));subs.forEach(f=>f());nvLater()};
 const snapDoc=p=>({exists:Object.prototype.hasOwnProperty.call(store,p),id:p.split('/').pop(),data:()=>store[p],metadata:{fromCache:false,hasPendingWrites:false}});
 const newId=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
 const docRef=p=>({id:p.split('/').pop(),path:p,
@@ -585,7 +605,7 @@ const dl=(name,text,type)=>{const a=document.createElement('a');a.href=URL.creat
 function renderBk(){
   const n=Object.keys(store).filter(p=>p.startsWith('gastos/')).length,last=store['meta/backup']&&store['meta/backup'].em;
   const dias=last?Math.floor((Date.now()-new Date(last))/864e5):null;
-  $('bkinfo').textContent=`${n} registro${n===1?'':'s'} guardado${n===1?'':'s'} só neste aparelho. `+(last?`Último backup: ${new Date(last).toLocaleDateString('pt-BR')}.`+(dias>30?' Já passou de um mês: faça um novo.':''):'Nenhum backup feito ainda.');
+  $('bkinfo').textContent=`${n} registro${n===1?'':'s'} guardado${n===1?'':'s'} `+(nv?'neste aparelho e no cofre online. ':'só neste aparelho. ')+(last?`Último backup: ${new Date(last).toLocaleDateString('pt-BR')}.`+(dias>30?' Já passou de um mês: faça um novo.':''):'Nenhum backup feito ainda.');
 }
 subs.add(()=>renderBk());
 $('bkdown').onclick=async()=>{
@@ -609,6 +629,100 @@ $('csvall').onclick=()=>{
   const lines=['data;categoria;valor;descricao'].concat(all.map(r=>[r.data,catOf(r.cat).nome+(r.item?' · '+itemName(r.item):''),(Number(r.valor)||0).toFixed(2).replace('.',','),'"'+String(r.nota||'').replace(/"/g,'""')+'"'].join(';')));
   dl('projeto-milho-gastos-'+today()+'.csv','\ufeff'+lines.join('\n'),'text/csv');
 };
+
+// ---------- Cofre online (arquivo dados.json num repositório privado do GitHub) ----------
+const NV=LS+':nuvem',NVB=LS+':base',NVF='dados.json';
+let nv=(()=>{try{const v=JSON.parse(localStorage.getItem(NV));return v&&v.tok&&v.owner&&v.repo?v:null}catch(e){return null}})();
+let nvBusy=false,nvAgain=false,nvT=null,nvOk=null,nvErr='';
+const canon=x=>JSON.stringify(x,(k,v)=>v&&typeof v==='object'&&!Array.isArray(v)?Object.keys(v).sort().reduce((o,q)=>(o[q]=v[q],o),{}):v);
+const b64e=t=>{const b=new TextEncoder().encode(t);let x='';for(let i=0;i<b.length;i+=0x8000)x+=String.fromCharCode.apply(null,b.subarray(i,i+0x8000));return btoa(x)};
+const b64d=t=>new TextDecoder().decode(Uint8Array.from(atob(String(t).replace(/\s/g,'')),c=>c.charCodeAt(0)));
+const ghFetch=(tok,path,opt={})=>fetch('https://api.github.com'+path,{...opt,cache:'no-store',headers:{Authorization:'Bearer '+tok,Accept:'application/vnd.github+json',...(opt.body?{'Content-Type':'application/json'}:{})}});
+const loadBase=()=>{try{const b=localStorage.getItem(NVB);return b?JSON.parse(b):null}catch(e){return null}};
+// junta as mudanças do celular e as do cofre desde a última sincronização
+function nvMerge(base,loc,rem){
+  const out={};new Set([...Object.keys(base),...Object.keys(loc),...Object.keys(rem)]).forEach(k=>{
+    const b=canon(base[k]),l=canon(loc[k]),r=canon(rem[k]);
+    const v=l===b?rem[k]:r===b?loc[k]:loc[k];
+    if(v!==undefined)out[k]=v});
+  return out;
+}
+function renderNv(){
+  const on=!!nv,el=$('nvinfo');
+  $('nvform').hidden=on;$('nvon').hidden=on;$('nvnow').hidden=!on;$('nvoff').hidden=!on;
+  $('nvsum').textContent=on?'Cofre online':'Ligar o cofre online';
+  el.classList.toggle('err',on&&!!nvErr);
+  el.textContent=!on?'Desligado. Ligue o cofre online para os dados ficarem salvos fora do celular.'
+    :nvErr?nvErr
+    :nvBusy?'Sincronizando com o cofre…'
+    :'Ligado ao cofre “'+nv.repo+'”.'+(nvOk?' Tudo salvo às '+nvOk.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})+'.':'');
+}
+function nvLater(){if(!nv)return;clearTimeout(nvT);nvT=setTimeout(nvSync,1500)}
+async function nvSync(){
+  if(!nv)return;if(nvBusy){nvAgain=true;return}
+  nvBusy=true;clearTimeout(nvT);renderNv();
+  const path='/repos/'+encodeURIComponent(nv.owner)+'/'+encodeURIComponent(nv.repo)+'/contents/'+NVF;
+  try{
+    for(let tent=0;;tent++){
+      if(tent>3)throw 'conflito';
+      const r=await ghFetch(nv.tok,path);
+      let rem={},sha=null;
+      if(r.status===200){const j=await r.json();sha=j.sha;const p=JSON.parse(b64d(j.content));if(!p||p.app!=='projeto-milho'||typeof p.dados!=='object')throw 'formato';rem=p.dados||{}}
+      else if(r.status!==404)throw r.status;
+      const base=loadBase();
+      const merged=base?nvMerge(base,store,rem):{...store,...rem};
+      if(canon(merged)!==canon(store)){store=merged;localStorage.setItem(LS,JSON.stringify(store));subs.forEach(f=>f())}
+      if(sha===null||canon(merged)!==canon(rem)){
+        const body={message:'Atualiza os dados pelo app',content:b64e(JSON.stringify({app:'projeto-milho',versao:1,em:new Date().toISOString(),dados:merged},null,1))};
+        if(sha)body.sha=sha;
+        const w=await ghFetch(nv.tok,path,{method:'PUT',body:JSON.stringify(body)});
+        if(w.status===409||w.status===422)continue;
+        if(!w.ok)throw w.status;
+      }
+      localStorage.setItem(NVB,JSON.stringify(merged));
+      break;
+    }
+    nvErr='';nvOk=new Date();
+  }catch(e){
+    nvErr=e===401?'A chave de acesso não funciona mais (pode ter vencido). Desligue e ligue o cofre com uma chave nova.'
+      :e===403||e===404?'Não consegui abrir o cofre “'+nv.repo+'”. Confira se a chave tem permissão de ler e escrever nele.'
+      :e==='formato'?'O arquivo do cofre não está no formato do Projeto milho. Nada foi alterado.'
+      :'Sem conexão com o cofre agora. Seus dados estão salvos no celular e vão para o cofre na próxima vez.';
+  }finally{
+    nvBusy=false;renderNv();renderBk();
+    if(nvAgain){nvAgain=false;nvSync()}
+  }
+}
+$('nvon').onclick=async()=>{
+  const tok=$('nvtok').value.trim(),repo=$('nvrepo').value.trim().replace(/^.*\//,'');
+  if(!tok||!repo){toast('Cole a chave e o nome do cofre.');return}
+  $('nvon').disabled=true;
+  try{
+    const u=await ghFetch(tok,'/user');if(u.status===401)throw 'chave';if(!u.ok)throw 'rede';
+    const owner=(await u.json()).login;
+    const rr=await ghFetch(tok,'/repos/'+encodeURIComponent(owner)+'/'+encodeURIComponent(repo));
+    if(rr.status===404||rr.status===403)throw 'cofre';if(!rr.ok)throw 'rede';
+    if(!(await rr.json()).private)throw 'publico';
+    nv={tok,owner,repo};localStorage.setItem(NV,JSON.stringify(nv));localStorage.removeItem(NVB);
+    $('nvtok').value='';nvErr='';await nvSync();
+    if(!nvErr)toast('Cofre ligado. Seus dados agora ficam salvos online.');
+  }catch(e){
+    toast(e==='chave'?'Essa chave não funcionou. Confira se copiou ela inteira.'
+      :e==='cofre'?'Não achei o cofre “'+repo+'” com essa chave.'
+      :e==='publico'?'Esse cofre é público. Use um cofre privado.'
+      :'Sem internet agora. Tente de novo daqui a pouco.');
+  }finally{$('nvon').disabled=false}
+};
+$('nvnow').onclick=()=>nvSync();
+let nvOffArmed=false;
+$('nvoff').onclick=()=>{
+  if(!nvOffArmed){nvOffArmed=true;$('nvoff').textContent='Desligar mesmo?';setTimeout(()=>{nvOffArmed=false;$('nvoff').textContent='Desligar'},4000);return}
+  nvOffArmed=false;$('nvoff').textContent='Desligar';
+  nv=null;localStorage.removeItem(NV);localStorage.removeItem(NVB);nvErr='';renderNv();renderBk();
+  toast('Cofre desligado. Os dados continuam neste aparelho.');
+};
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')nvSync()});
+window.addEventListener('online',()=>nvSync());
 // ---------- Aba Tesouro Direto ----------
 let tits=[],aps=[],tdP={selic:10.5,ipca:4,custodia:0.2,ir:15,meta:1000000,aporte:null,novos:'media',retirada:null};
 const pnum=s=>{s=String(s??'').replace(/\s|%|R\$/g,'');if(!s)return null;if(s.includes(','))s=s.replace(/\./g,'').replace(',','.');const v=parseFloat(s);return isFinite(v)?v:null};
@@ -804,7 +918,7 @@ render();renderSet();renderPots();renderCx();renderCxSet();renderTd();renderTdSe
   try{localStorage.setItem(LS+':t','1');localStorage.removeItem(LS+':t');db=localDb}catch(e){db=null}
   if(!db){status='Este navegador não deixa salvar dados. Tente abrir no Safari ou no Chrome, fora da navegação anônima.';render();return}
   try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist()}catch(e){}
-  renderBk();
+  renderBk();renderNv();nvSync();
   db.doc('config/orcamento').onSnapshot(s=>{
     if(s.exists){const t=(s.data()||{}).tetos||{};CATS.forEach(c=>{if(typeof t[c.id]==='number')tetos[c.id]=t[c.id]})}
     renderSet();render();
