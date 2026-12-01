@@ -112,6 +112,17 @@ summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:
 .top form input#entv{flex:0 0 7em;text-align:right}
 .top .acts{display:flex;gap:6px;flex-wrap:wrap;padding-bottom:8px}
 .cxlead{font-size:15px;color:var(--mute);margin:0}
+.cxcard{margin-top:14px}
+.cxacc{font-size:14px;color:var(--mute);margin:4px 0 2px}.cxacc b{color:var(--ink)}
+.cx .sh{font-size:13px;font-weight:800;color:var(--brown);margin:12px 0 0;text-transform:none}
+.cx .r span:last-child small{text-align:right}
+.bar.thin{height:6px;margin:0 0 4px}
+.negv,.negv b{color:var(--mag)}
+.dep{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;margin-top:12px;align-items:end;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px}
+.dep label{display:grid;font-size:13px;color:var(--mute);gap:2px}
+.dep input,.dep select{height:44px;border:1px solid var(--line);border-radius:10px;padding:0 10px;font:16px Overpass,sans-serif;background:var(--bg);color:var(--ink);width:100%}
+.dep .btn{grid-column:1/-1}
+.pick{margin-top:10px;padding-top:6px;border-top:1px dashed var(--line)}
 .cxbig{font-size:clamp(26px,7.5vw,34px);font-weight:800;line-height:1.1;white-space:nowrap;margin-top:4px}
 .cx .g{display:flex;justify-content:space-between;gap:8px;font-weight:800;margin-top:16px;border-bottom:2px solid var(--ink);padding-bottom:2px}
 .cx .r{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-size:15px;padding:6px 0;border-bottom:1px solid var(--line)}
@@ -161,6 +172,7 @@ summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:
     </div>
     <p class="hint" id="hint">Digite o valor e toque na categoria: o gasto é salvo na hora.</p>
     <div class="chips" id="chips"></div>
+    <div class="pick" id="pick" hidden></div>
     <p class="status" id="status"></p>
   </section>
 
@@ -177,7 +189,17 @@ summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:
   <h2>Caixinhas anuais</h2>
   <p class="cxlead">Quanto separar todo mês para os gastos que vêm uma vez por ano</p>
   <div class="cxbig" id="cxtot"></div>
+  <p class="cxlead" id="cxacc"></p>
+  <form class="dep" id="depform">
+    <label>Valor depositado<input id="depv" inputmode="decimal" autocomplete="off"></label>
+    <label>Onde<select id="depalvo"><option value="ambas">Nas duas caixinhas</option><option value="cachorras">Só Cachorras anuais</option><option value="anuais">Só Gastos anuais</option></select></label>
+    <button class="btn pri" type="submit">Depositar</button>
+  </form>
   <div class="cx" id="cx"></div>
+  <details>
+    <summary>Depósitos feitos</summary>
+    <div class="cx" id="deplist"></div>
+  </details>
   <details>
     <summary>Ajustar valores das caixinhas</summary>
     <div class="set" id="cxset"></div>
@@ -221,18 +243,34 @@ const CATS=[
   {id:'lazer',nome:'Lazer',teto:1500},
   {id:'roupas',nome:'Roupas e diversos',teto:300},
   {id:'saude',nome:'Saúde e farmácia',teto:0},
-  {id:'anuais',nome:'Caixinha do carro',teto:0,caixa:true},
-  {id:'saudeanual',nome:'Caixinha da saúde',teto:0,caixa:true},
-  {id:'imprev',nome:'Caixinha das cachorras',teto:0,caixa:true},
-  {id:'ir',nome:'Caixinha do IR',teto:0,caixa:true}
+  {id:'imprev',nome:'Caixinha Cachorras anuais',teto:0,caixa:'cachorras'},
+  {id:'anuais',nome:'Caixinha Gastos anuais',teto:0,caixa:'anuais'},
+  {id:'saudeanual',nome:'Caixinha da saúde',teto:0,caixa:'anuais',old:true},
+  {id:'ir',nome:'Caixinha do IR',teto:0,caixa:'anuais',old:true}
 ];
 const CX=[
-  {g:'Carro',itens:[{id:'pneus',n:'Pneus',v:2300},{id:'ipva',n:'IPVA',v:2300},{id:'seguro',n:'Seguro',v:2000},{id:'revisoes',n:'Revisões',v:1500}]},
-  {g:'Minha saúde',itens:[{id:'cuidados',n:'Cuidados com pele e rosto',v:3000},{id:'exames',n:'Exames',v:1500}]},
-  {g:'Cachorras',itens:[{id:'examesdog',n:'Exames',v:1500},{id:'imprevdog',n:'Imprevistos gerais',v:7000}]},
-  {g:'Impostos',itens:[{id:'ir',n:'Imposto de renda',v:4000}]}
+  {id:'cachorras',g:'Cachorras anuais',itens:[{id:'examesdog',n:'Exames',v:1500},{id:'imprevdog',n:'Imprevistos gerais',v:7000}]},
+  {id:'anuais',g:'Gastos anuais',itens:[
+    {id:'pneus',s:'Carro',n:'Pneus',v:2300},{id:'ipva',s:'Carro',n:'IPVA',v:2300},{id:'seguro',s:'Carro',n:'Seguro',v:2000},{id:'revisoes',s:'Carro',n:'Revisões',v:1500},
+    {id:'cuidados',s:'Minha saúde',n:'Cuidados com pele e rosto',v:3000},{id:'exames',s:'Minha saúde',n:'Exames',v:1500},
+    {id:'ir',s:'Impostos',n:'Imposto de renda',v:4000}]}
 ];
 const cxv={};CX.forEach(g=>g.itens.forEach(i=>cxv[i.id]=i.v));
+const ITEM={};CX.forEach(g=>g.itens.forEach(i=>ITEM[i.id]=i));
+const itemName=id=>ITEM[id]?(ITEM[id].s?ITEM[id].s+' · ':'')+ITEM[id].n:'';
+let allG=[],deps=[];
+function balances(){
+  const b={};Object.keys(ITEM).forEach(k=>b[k]=0);
+  deps.forEach(d=>{const a=d.alloc||{};Object.keys(a).forEach(k=>{if(k in b)b[k]+=Number(a[k])||0})});
+  allG.forEach(r=>{if(r.item&&r.item in b)b[r.item]-=Number(r.valor)||0});
+  return b;
+}
+function allocate(v,alvo){
+  const its=CX.filter(g=>alvo==='ambas'||g.id===alvo).flatMap(g=>g.itens).filter(i=>(cxv[i.id]||0)>0);
+  const tot=its.reduce((a,i)=>a+cxv[i.id],0),out={};if(!tot)return out;let acc=0;
+  its.forEach((i,k)=>{const x=k===its.length-1?Math.round((v-acc)*100)/100:Math.round(v*cxv[i.id]/tot*100)/100;out[i.id]=x;acc=Math.round((acc+x)*100)/100});
+  return out;
+}
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const brl=v=>(Number(v)||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
@@ -267,7 +305,7 @@ const spent=()=>{const o={};(rows||[]).forEach(r=>o[r.cat]=(o[r.cat]||0)+(Number
 
 function renderChips(){
   const s=spent(),dis=!db;
-  $('chips').innerHTML=CATS.map(c=>{
+  $('chips').innerHTML=CATS.filter(c=>!c.old).map(c=>{
     const t=tetos[c.id]||0,rest=t-(s[c.id]||0);
     const sm=c.caixa?'pago pela caixinha':t?(rest>=0?'restam '+brl(rest):'passou '+brl(-rest)):'sem teto';
     return `<button class="chip" data-id="${c.id}" ${dis?'disabled':''}>${esc(c.nome)}<small class="${!c.caixa&&t&&rest<0?'neg':''}">${esc(sm)}</small></button>`}).join('');
@@ -289,7 +327,7 @@ function render(){
   let last='',h='';
   list.forEach(r=>{
     if(r.data!==last){last=r.data;const [y,m,d]=String(r.data).split('-').map(Number);h+=`<div class="day">${esc(new Date(y,m-1,d).toLocaleDateString('pt-BR',{weekday:'long',day:'numeric',month:'short'}))}</div>`}
-    h+=`<div class="it"><div class="d">${esc(catOf(r.cat).nome)}${r.nota?`<small>${esc(r.nota)}</small>`:''}</div><span class="v">${brl(r.valor)}</span><button class="del" data-id="${esc(r.id)}" aria-label="Apagar registro">×</button></div>`});
+    h+=`<div class="it"><div class="d">${esc(catOf(r.cat).nome)}${r.item?' · '+esc(itemName(r.item)):''}${r.nota?`<small>${esc(r.nota)}</small>`:''}</div><span class="v">${brl(r.valor)}</span><button class="del" data-id="${esc(r.id)}" aria-label="Apagar registro">×</button></div>`});
   $('list').innerHTML=h;
 }
 function renderSet(){
@@ -327,15 +365,22 @@ async function saveEnt(items){
   try{await db.doc('entradas/'+cur).set({itens:items});return true}catch(e){toast('Não salvou. Tente de novo.');return false}
 }
 function renderCx(){
-  const mes=v=>brl(v/12);let tot=0;
+  const b=balances(),mes=v=>brl(v/12);let tot=0,acc=0;
   $('cx').innerHTML=CX.map(g=>{
-    const gt=g.itens.reduce((a,i)=>a+(cxv[i.id]||0),0);tot+=gt;
-    return `<div class="g"><span>${esc(g.g)}</span><span>${mes(gt)}/mês</span></div>`+g.itens.map(i=>`<div class="r"><span>${esc(i.n)}</span><span>${mes(cxv[i.id]||0)}/mês<small>${brl(cxv[i.id]||0)} por ano</small></span></div>`).join('')}).join('');
+    const gt=g.itens.reduce((a,i)=>a+(cxv[i.id]||0),0),ga=g.itens.reduce((a,i)=>a+b[i.id],0);tot+=gt;acc+=ga;let last='';
+    return `<div class="cxcard"><div class="g"><span>${esc(g.g)}</span><span>${mes(gt)}/mês</span></div><div class="cxacc">Acumulado: <b>${brl(ga)}</b></div>`+g.itens.map(i=>{
+      const v=cxv[i.id]||0,a=b[i.id],p=v?Math.max(0,Math.min(100,a/v*100)):0;let h='';
+      if(i.s&&i.s!==last){last=i.s;h+=`<div class="sh">${esc(i.s)}</div>`}
+      return h+`<div class="r"><span>${esc(i.n)}<small>${mes(v)}/mês · ${brl(v)} por ano</small></span><span class="${a<0?'negv':''}"><b>${brl(a)}</b><small>acumulado</small></span></div><div class="bar thin"><i style="width:${p.toFixed(1)}%"></i></div>`}).join('')+'</div>'}).join('');
   $('cxtot').textContent=mes(tot)+' por mês';
   $('cxtot').title=brl(tot)+' por ano';
+  $('cxacc').textContent='Total acumulado nas caixinhas: '+brl(acc);
+  if(!$('depv').dataset.touched)$('depv').value=(Math.round(tot/12*100)/100).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
+  $('deplist').innerHTML=deps.slice().sort((x,y)=>(y.data||'').localeCompare(x.data||'')||(y.criado||'').localeCompare(x.criado||'')).map(d=>{const [yy,mm,dd]=String(d.data).split('-').map(Number);
+    return `<div class="r"><span>${esc(new Date(yy,mm-1,dd).toLocaleDateString('pt-BR'))}<small>${esc(d.alvo==='ambas'?'Nas duas caixinhas':((CX.find(g=>g.id===d.alvo)||{}).g||''))}</small></span><span>${brl(d.valor)} <button class="del" data-dep="${esc(d.id)}" aria-label="Apagar depósito">×</button></span></div>`}).join('')||'<p class="empty">Nenhum depósito ainda.</p>';
 }
 function renderCxSet(){
-  $('cxset').innerHTML=CX.map(g=>g.itens.map(i=>`<label>${esc(g.g)}: ${esc(i.n)} (por ano)<input data-id="${i.id}" inputmode="decimal" value="${esc(String(cxv[i.id]||0).replace('.',','))}"></label>`).join('')).join('');
+  $('cxset').innerHTML=CX.map(g=>g.itens.map(i=>`<label>${esc(g.g)}: ${esc(itemName(i.id))} (por ano)<input data-id="${i.id}" inputmode="decimal" value="${esc(String(cxv[i.id]||0).replace('.',','))}"></label>`).join('')).join('');
 }
 let tt;
 function toast(msg,undo){
@@ -360,20 +405,52 @@ function subscribe(){
 $('data').value=today();
 $('prev').onclick=()=>{cur=shift(cur,-1);subscribe()};
 $('next').onclick=()=>{cur=shift(cur,1);subscribe()};
-$('chips').onclick=async e=>{
-  const b=e.target.closest('.chip');if(!b||!db)return;
-  const v=parse($('valor').value);
-  if(!v){$('hint').textContent='Digite o valor primeiro.';$('hint').classList.add('warn');$('valor').focus();return}
-  const c=catOf(b.dataset.id),data=$('data').value||today();
+async function saveGasto(v,c,item,b){
+  const data=$('data').value||today();
   const doc={valor:v,cat:c.id,nota:$('nota').value.trim().slice(0,80),data,mes:data.slice(0,7),criado:new Date().toISOString()};
+  if(item)doc.item=item;
   const ref=db.collection('gastos').doc();
   b.disabled=true;
   try{
     await ref.set(doc);
     $('valor').value='';$('nota').value='';$('hint').textContent='Digite o valor e toque na categoria: o gasto é salvo na hora.';$('hint').classList.remove('warn');
-    toast(brl(v)+' em '+c.nome+(doc.mes!==cur?' ('+monthLabel(doc.mes)+')':''),()=>ref.delete());
+    $('pick').hidden=true;$('pick').innerHTML='';
+    toast(brl(v)+' em '+(item?itemName(item):c.nome)+(doc.mes!==cur?' ('+monthLabel(doc.mes)+')':''),()=>ref.delete());
   }catch(err){toast('Não salvou: o armazenamento do aparelho pode estar cheio.')}
   b.disabled=false;
+}
+$('chips').onclick=async e=>{
+  const b=e.target.closest('.chip');if(!b||!db)return;
+  const v=parse($('valor').value);
+  if(!v){$('hint').textContent='Digite o valor primeiro.';$('hint').classList.add('warn');$('valor').focus();return}
+  const c=catOf(b.dataset.id);
+  if(c.caixa){
+    const g=CX.find(x=>x.id===c.caixa),bl=balances();
+    $('pick').innerHTML=`<p class="hint">De qual item da caixinha ${esc(g.g)} saiu?</p><div class="chips">`+g.itens.map(i=>`<button class="chip" data-item="${i.id}" data-cat="${c.id}">${esc(itemName(i.id))}<small>tem ${brl(bl[i.id])}</small></button>`).join('')+'</div>';
+    $('pick').hidden=false;$('pick').scrollIntoView({block:'nearest',behavior:'smooth'});return;
+  }
+  $('pick').hidden=true;
+  await saveGasto(v,c,null,b);
+};
+$('pick').onclick=async e=>{
+  const b=e.target.closest('[data-item]');if(!b||!db)return;
+  const v=parse($('valor').value);
+  if(!v){$('hint').textContent='Digite o valor primeiro.';$('hint').classList.add('warn');$('valor').focus();return}
+  await saveGasto(v,catOf(b.dataset.cat),b.dataset.item,b);
+};
+$('depv').addEventListener('input',()=>{$('depv').dataset.touched='1'});
+$('depform').addEventListener('submit',async e=>{
+  e.preventDefault();const v=parse($('depv').value),alvo=$('depalvo').value;
+  if(!v){toast('Digite o valor do depósito.');$('depv').focus();return}
+  const ref=db.collection('depositos').doc();
+  try{await ref.set({valor:v,alvo,alloc:allocate(v,alvo),data:today(),criado:new Date().toISOString()});delete $('depv').dataset.touched;renderCx();toast(brl(v)+' depositado',()=>ref.delete())}
+  catch(err){toast('Não salvou. Tente de novo.')}
+});
+$('deplist').onclick=async e=>{
+  const b=e.target.closest('[data-dep]');if(!b)return;
+  if(!b.classList.contains('sure')){b.classList.add('sure');b.textContent='Apagar';setTimeout(()=>{if(b.isConnected){b.classList.remove('sure');b.textContent='×'}},3000);return}
+  const d=deps.find(x=>x.id===b.dataset.dep);
+  try{await db.collection('depositos').doc(b.dataset.dep).delete();if(d){const {id,...body}=d;toast('Depósito apagado',()=>db.collection('depositos').doc(id).set(body))}}catch(err){toast('Não apagou. Tente de novo.')}
 };
 $('valor').addEventListener('input',()=>{$('hint').classList.remove('warn')});
 $('list').onclick=async e=>{
@@ -385,7 +462,7 @@ $('list').onclick=async e=>{
   }catch(err){toast('Não apagou. Tente de novo.')}
 };
 $('csv').onclick=async()=>{
-  const lines=['data;categoria;valor;descricao'].concat((rows||[]).slice().sort((a,b)=>(a.data||'').localeCompare(b.data||'')).map(r=>[r.data,catOf(r.cat).nome,(Number(r.valor)||0).toFixed(2).replace('.',','),'"'+String(r.nota||'').replace(/"/g,'""')+'"'].join(';')));
+  const lines=['data;categoria;valor;descricao'].concat((rows||[]).slice().sort((a,b)=>(a.data||'').localeCompare(b.data||'')).map(r=>[r.data,catOf(r.cat).nome+(r.item?' · '+itemName(r.item):''),(Number(r.valor)||0).toFixed(2).replace('.',','),'"'+String(r.nota||'').replace(/"/g,'""')+'"'].join(';')));
   try{await navigator.clipboard.writeText(lines.join('\n'));toast('Planilha copiada. Cole no Excel ou Google Planilhas.')}catch(e){toast('Não foi possível copiar neste aparelho.')}
 };
 $('savecfg').onclick=async()=>{
@@ -459,7 +536,7 @@ $('bkfile').onchange=async()=>{
 };
 $('csvall').onclick=()=>{
   const all=Object.keys(store).filter(p=>p.startsWith('gastos/')).map(p=>store[p]).sort((a,b)=>(a.data||'').localeCompare(b.data||''));
-  const lines=['data;categoria;valor;descricao'].concat(all.map(r=>[r.data,catOf(r.cat).nome,(Number(r.valor)||0).toFixed(2).replace('.',','),'"'+String(r.nota||'').replace(/"/g,'""')+'"'].join(';')));
+  const lines=['data;categoria;valor;descricao'].concat(all.map(r=>[r.data,catOf(r.cat).nome+(r.item?' · '+itemName(r.item):''),(Number(r.valor)||0).toFixed(2).replace('.',','),'"'+String(r.nota||'').replace(/"/g,'""')+'"'].join(';')));
   dl('projeto-milho-gastos-'+today()+'.csv','\ufeff'+lines.join('\n'),'text/csv');
 };
 if('serviceWorker' in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
@@ -478,6 +555,8 @@ render();renderSet();renderPots();renderCx();renderCxSet();
     if(s.exists){const t=(s.data()||{}).valores||{};Object.keys(cxv).forEach(k=>{if(typeof t[k]==='number')cxv[k]=t[k]})}
     renderCx();renderCxSet();renderTop();
   },()=>{});
+  db.collection('gastos').onSnapshot(s=>{allG=s.docs.map(d=>({id:d.id,...d.data()}));renderCx()},()=>{});
+  db.collection('depositos').onSnapshot(s=>{deps=s.docs.map(d=>({id:d.id,...d.data()}));renderCx()},()=>{});
   db.doc('config/saldos').onSnapshot(s=>{
     if(s.exists)saldos={...saldos,...s.data()};
     if(!editing)renderPots();
