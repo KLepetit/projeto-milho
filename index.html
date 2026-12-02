@@ -117,6 +117,14 @@ summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:
 .cxlead{font-size:15px;color:var(--mute);margin:0}
 .cxcard{margin-top:14px}
 .cxacc{font-size:14px;color:var(--mute);margin:4px 0 2px}.cxacc b{color:var(--ink)}
+#ptd{--c1:light-dark(#a8551b,#c9773d);--c2:light-dark(#1f7fa6,#3a9cc2)}
+.chart{position:relative;margin-top:6px;touch-action:pan-y}
+.chart svg{display:block;width:100%;height:auto;overflow:visible}
+.chart text{font:12px Overpass,sans-serif;fill:var(--mute)}
+.chart .lb{font-weight:800;fill:var(--ink)}
+.chart .tt{position:absolute;top:0;pointer-events:none;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:6px 10px;font-size:13px;line-height:1.4;box-shadow:0 3px 10px rgba(0,0,0,.12);white-space:nowrap}
+.legend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px;color:var(--mute);margin-top:2px}
+.legend i{display:inline-block;width:14px;height:3px;border-radius:2px;vertical-align:middle;margin-right:5px}
 .cx .sh{font-size:13px;font-weight:800;color:var(--brown);margin:12px 0 0;text-transform:none}
 .cx .r span:last-child small{text-align:right}
 .bar.thin{height:6px;margin:0 0 4px}
@@ -272,6 +280,14 @@ summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:
     <p class="tip" id="tdtip"></p>
   </section>
 
+  <h2>Projeção ano a ano</h2>
+  <div class="legend" id="tdleg"></div>
+  <div class="chart" id="tdchart"></div>
+  <details>
+    <summary>Ver em tabela</summary>
+    <div class="cx" id="tdtab"></div>
+  </details>
+
   <form class="dep" id="apform" style="margin-top:0">
     <label>Valor do aporte<input id="apv" inputmode="decimal" autocomplete="off" placeholder="0,00"></label>
     <label>Data<input id="apd" type="date"></label>
@@ -315,10 +331,8 @@ summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:
     <div class="set" id="tdset"></div>
     <button class="btn pri" id="savetd">Salvar premissas</button>
   </details>
-  <p class="foot">É uma estimativa: as taxas futuras de Selic e IPCA mudam, e o valor de venda antes do vencimento pode ser diferente (marcação a mercado). Atualize o saldo de cada título com o valor do app do banco de vez em quando para a conta ficar precisa. O backup da aba “Meu mês” também guarda o Tesouro.</p>
   </div>
 
-  <p class="foot">Para instalar: no iPhone, abra no Safari, toque em Compartilhar e em “Adicionar à Tela de Início”. No Android, abra no Chrome, toque no menu ⋮ e em “Instalar app”.</p>
 </main>
 <div class="toast" id="toast" role="status"><span id="tmsg"></span><button id="tbtn" hidden>Desfazer</button></div>
 
@@ -777,6 +791,7 @@ function retMonths(){const r=tdP.retirada||retDefault();const [y,m]=r.split('-')
 function renderTd(){
   const S=simulate(),meta=tdP.meta,AP=aporteMensal(),nowNet=netOf(S.series[0].v,S.series[0].p);
   $('tdhoje').textContent=brl(S.tot);
+  renderChart(S);
   $('tdbar').style.width=Math.min(100,nowNet/meta*100).toFixed(1)+'%';
   const quando=S.hit===null?'mais de 100 anos':S.hit===0?'meta atingida':monthsTxt(S.hit);
   $('tdlines').innerHTML=`<div class="r"><span>Chega a ${brl(meta).replace(',00','')} em</span><span><b>${esc(quando)}</b></span></div>`+
@@ -815,6 +830,48 @@ function renderTd(){
   $('aplist').innerHTML=aps.slice().sort((x,y)=>(y.data||'').localeCompare(x.data||'')||(y.criado||'').localeCompare(x.criado||'')).map(a=>{const t=tits.find(z=>z.id===a.titulo);const [yy,mm,dd]=String(a.data).split('-').map(Number);
     return `<div class="r"><span>${esc(new Date(yy,mm-1,dd).toLocaleDateString('pt-BR'))}<small>${esc(t?t.nome:'título removido')}</small></span><span>${brl(a.valor)} <button class="del" data-ap="${esc(a.id)}" aria-label="Apagar aporte">×</button></span></div>`}).join('')||'<p class="empty">Nenhum aporte ainda.</p>';
 }
+
+// ---------- Gráfico da projeção ----------
+let chartPts=[];
+function renderChart(S){
+  const box=$('tdchart');if(!box)return;
+  const rn=retMonths(),yrs=Math.min(50,Math.max(5,Math.ceil(Math.max(rn,S.hit||0)/12)));
+  const y0=new Date().getFullYear();
+  chartPts=[];for(let k=0;k<=yrs;k++){const R=S.at(k*12);chartPts.push({ano:y0+k,k,liq:netOf(R.v,R.p),ap:R.p})}
+  const meta=tdP.meta,W=Math.max(280,box.clientWidth||340),H=230,L=54,Rt=12,T=14,B=26;
+  const top=Math.max(meta*(S.hit!==null&&S.hit<=yrs*12?1.08:0),...chartPts.map(p=>p.liq))*1.05||1;
+  const step=[1e3,2e3,5e3,1e4,2e4,5e4,1e5,2e5,2.5e5,5e5,1e6,2e6,5e6,1e7].find(x=>top/x<=5)||1e7;
+  const ymax=Math.ceil(top/step)*step,X=k=>L+(W-L-Rt)*k/yrs,Y=v=>T+(H-T-B)*(1-v/ymax);
+  const kfmt=v=>v>=1e6?(v/1e6).toLocaleString('pt-BR',{maximumFractionDigits:1})+' mi':v>=1e3?(v/1e3).toLocaleString('pt-BR',{maximumFractionDigits:0})+' mil':String(v);
+  let g='';
+  for(let v=0;v<=ymax;v+=step)g+=`<line x1="${L}" x2="${W-Rt}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)" stroke-width="1"/><text x="${L-6}" y="${Y(v)+4}" text-anchor="end">${v?kfmt(v):'0'}</text>`;
+  const tick=yrs<=10?1:yrs<=20?5:10;
+  for(let k=0;k<=yrs;k+=tick)g+=`<text x="${X(k)}" y="${H-6}" text-anchor="middle">${y0+k}</text>`;
+  if(meta<=ymax)g+=`<line x1="${L}" x2="${W-Rt}" y1="${Y(meta)}" y2="${Y(meta)}" stroke="var(--ink)" stroke-width="1.5" stroke-dasharray="5 4"/><text class="lb" x="${L+4}" y="${Y(meta)-6}">Meta ${esc(kfmt(meta))}</text>`;
+  const rk=rn/12;if(rk>0&&rk<=yrs)g+=`<line x1="${X(rk)}" x2="${X(rk)}" y1="${T}" y2="${H-B}" stroke="var(--mute)" stroke-width="1" stroke-dasharray="2 3"/><text x="${X(rk)-4}" y="${T+10}" text-anchor="end">retirada</text>`;
+  const path=f=>chartPts.map((p,i)=>(i?'L':'M')+X(p.k).toFixed(1)+' '+Y(f(p)).toFixed(1)).join(' ');
+  g+=`<path d="${path(p=>p.ap)}" fill="none" stroke="var(--c2)" stroke-width="2" stroke-linejoin="round"/>`;
+  g+=`<path d="${path(p=>p.liq)}" fill="none" stroke="var(--c1)" stroke-width="2.5" stroke-linejoin="round"/>`;
+  if(S.hit!==null&&S.hit>0&&S.hit<=yrs*12)g+=`<circle cx="${X(S.hit/12)}" cy="${Y(meta)}" r="5" fill="var(--c1)" stroke="var(--card)" stroke-width="2"/>`;
+  g+=`<g id="tdx" visibility="hidden"><line id="tdxl" y1="${T}" y2="${H-B}" stroke="var(--ink)" stroke-width="1"/><circle id="tdx1" r="4.5" fill="var(--c1)" stroke="var(--card)" stroke-width="2"/><circle id="tdx2" r="4.5" fill="var(--c2)" stroke="var(--card)" stroke-width="2"/></g>`;
+  g+=`<rect id="tdhit" x="${L}" y="0" width="${W-L-Rt}" height="${H}" fill="transparent"/>`;
+  box.innerHTML=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Projeção do Tesouro Direto: valor líquido e total aplicado ano a ano">${g}</svg><div class="tt" id="tdtt" hidden></div>`;
+  $('tdleg').innerHTML='<span><i style="background:var(--c1)"></i>Valor líquido de IR</span><span><i style="background:var(--c2)"></i>Total aplicado</span>'+(meta<=ymax?'<span><i style="background:repeating-linear-gradient(90deg,var(--ink) 0 5px,transparent 5px 8px)"></i>Meta</span>':'');
+  const show=e=>{
+    const r=box.getBoundingClientRect(),sx=(e.clientX-r.left)*W/r.width;
+    const k=Math.max(0,Math.min(yrs,Math.round((sx-L)/(W-L-Rt)*yrs))),p=chartPts[k];
+    $('tdx').setAttribute('visibility','visible');
+    $('tdxl').setAttribute('x1',X(k));$('tdxl').setAttribute('x2',X(k));
+    $('tdx1').setAttribute('cx',X(k));$('tdx1').setAttribute('cy',Y(p.liq));$('tdx2').setAttribute('cx',X(k));$('tdx2').setAttribute('cy',Y(p.ap));
+    const tt=$('tdtt');tt.hidden=false;
+    tt.innerHTML=`<b>${p.ano}</b><br>Líquido: <b>${brl(p.liq)}</b><br>Aplicado: ${brl(p.ap)}`;
+    const px=X(k)*r.width/W,w=tt.offsetWidth;tt.style.left=Math.max(0,Math.min(r.width-w,px+(px>r.width/2?-w-10:10)))+'px';
+  };
+  const hide=()=>{$('tdx').setAttribute('visibility','hidden');$('tdtt').hidden=true};
+  const hit=$('tdhit');hit.addEventListener('pointermove',show);hit.addEventListener('pointerdown',show);hit.addEventListener('pointerleave',hide);
+  $('tdtab').innerHTML=chartPts.filter(p=>p.k%(yrs>20?5:yrs>10?2:1)===0||p.k===yrs).map(p=>`<div class="r"><span>${p.ano}<small>aplicado ${brl(p.ap)}</small></span><span>${brl(p.liq)}</span></div>`).join('');
+}
+let chartW=0;window.addEventListener('resize',()=>{const w=$('tdchart').clientWidth;if(w&&w!==chartW&&!$('ptd').hidden){chartW=w;renderTd()}});
 let tdEditing=null;
 function renderTdSet(){
   const f=(k,l,v)=>`<label>${l}<input data-k="${k}" inputmode="decimal" value="${esc(v)}"></label>`;
@@ -906,6 +963,7 @@ $('savetd').onclick=async()=>{
 function showTab(k){
   const td=k==='td';$('tabtd').setAttribute('aria-selected',td);$('tabmes').setAttribute('aria-selected',!td);
   $('ptd').hidden=!td;$('pmes').hidden=td;document.querySelector('.mon').hidden=td;
+  if(td)renderTd();
   try{localStorage.setItem(LS+':aba',k)}catch(e){}
 }
 $('tabmes').onclick=()=>showTab('mes');$('tabtd').onclick=()=>showTab('td');
