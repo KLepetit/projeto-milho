@@ -230,6 +230,22 @@ summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:
     <button class="btn pri" id="savecx">Salvar caixinhas</button>
   </details>
 
+  <h2>Investimento do mês</h2>
+  <p class="cxlead">Conta fixa: o mínimo que você aplica no Tesouro Direto todo mês</p>
+  <div class="cxbig" id="invtot"></div>
+  <div class="cx" id="inv"></div>
+  <form class="dep" id="invform">
+    <label>Valor aplicado<input id="invv" inputmode="decimal" autocomplete="off" placeholder="0,00"></label>
+    <label>Data<input id="invd" type="date"></label>
+    <label style="grid-column:1/-1">Em qual título<select id="invt"></select></label>
+    <button class="btn pri" type="submit">Registrar aplicação</button>
+  </form>
+  <details>
+    <summary>Ajustar o mínimo do investimento</summary>
+    <div class="set"><label>Mínimo por mês<input id="invmin" inputmode="decimal" autocomplete="off"></label></div>
+    <button class="btn pri" id="saveinv">Salvar mínimo</button>
+  </details>
+
   <h2>Registros do mês</h2>
   <div id="list"></div>
 
@@ -450,18 +466,36 @@ function renderPots(){
     return x+'</div>'}).join('');
   $('potsum').textContent='Total guardado: '+brl((Number(saldos.reserva)||0)+(Number(saldos.invest)||0));
 }
-let ent=null,unsubE=null;
+let ent=null,unsubE=null,invMin=0;
+// investimento do mês: o que foi aplicado (aportes do mês) ou o mínimo, o que for maior
+function invMes(){
+  const ap=aps.filter(a=>String(a.data).slice(0,7)===cur).reduce((t,a)=>t+(Number(a.valor)||0),0);
+  const m=Number(invMin)||0;
+  return {ap:Math.round(ap*100)/100,min:m,v:Math.max(m,ap),falta:Math.max(0,Math.round((m-ap)*100)/100)};
+}
+function renderInv(){
+  const I=invMes();
+  $('invtot').textContent=brl(I.v)+' neste mês';
+  $('inv').innerHTML=`<div class="r"><span>Mínimo por mês</span><span><b>${brl(I.min)}</b></span></div>`+
+    `<div class="r"><span>Aplicado em ${esc(monthLabel(cur))}</span><span><b>${brl(I.ap)}</b></span></div>`+
+    `<div class="r"><span>${I.falta>0?'Falta aplicar':I.ap>I.min?'Aplicou a mais que o mínimo':'Mínimo do mês'}</span><span class="${I.falta>0?'negv':''}"><b>${I.falta>0?brl(I.falta):I.ap>I.min?brl(I.ap-I.min):'atingido'}</b></span></div>`;
+  const sel=$('invt'),keep=sel.value,T=tits;
+  sel.innerHTML=T.length?T.map(t=>`<option value="${esc(t.id)}">${esc(t.nome)}</option>`).join(''):'<option value="">Cadastre um título na aba Tesouro Direto</option>';
+  if(T.some(t=>t.id===keep))sel.value=keep;else{const last=aps.slice().sort((a,b)=>(b.criado||'').localeCompare(a.criado||'')).find(a=>T.some(t=>t.id===a.titulo));if(last)sel.value=last.titulo}
+  if(document.activeElement!==$('invmin'))$('invmin').value=String(I.min).replace('.',',');
+}
 function renderTop(){
   const it=Array.isArray(ent)?ent:[],s=spent();
   const inc=it.reduce((a,i)=>a+(Number(i.v)||0),0);
   const cxm=Object.values(cxv).reduce((a,v)=>a+(Number(v)||0),0)/12;
   const g=CATS.filter(c=>!c.caixa).reduce((a,c)=>a+(s[c.id]||0),0);
-  const sobra=inc-cxm-g;
+  const I=invMes(),sobra=inc-cxm-I.v-g;
   $('sobra').textContent=(db&&(ent===null||rows===null))?'…':brl(sobra);
   $('sobra').classList.toggle('neg',sobra<0);
-  $('topbar').style.width=(inc?Math.min(100,(cxm+g)/inc*100):0).toFixed(1)+'%';
-  $('toplines').innerHTML=`<div class="r"><span>Entradas</span><span>${brl(inc)}</span></div><div class="r"><span>Caixinhas anuais a separar</span><span>− ${brl(cxm)}</span></div><div class="r"><span>Gastos registrados</span><span>− ${brl(g)}</span></div>`;
-  $('toptip').textContent=ent!==null&&!it.length?'Cadastre as entradas deste mês em “Editar entradas do mês”.':'Gastos pagos pelas caixinhas não entram nesta conta.';
+  $('topbar').style.width=(inc?Math.min(100,(cxm+I.v+g)/inc*100):0).toFixed(1)+'%';
+  $('toplines').innerHTML=`<div class="r"><span>Entradas</span><span>${brl(inc)}</span></div><div class="r"><span>Caixinhas anuais a separar</span><span>− ${brl(cxm)}</span></div><div class="r"><span>Investimento${I.falta>0&&I.ap?' (faltam '+brl(I.falta)+' para o mínimo)':I.ap>I.min?' (aplicado)':I.min?' (mínimo)':''}</span><span>− ${brl(I.v)}</span></div><div class="r"><span>Gastos registrados</span><span>− ${brl(g)}</span></div>`;
+  $('toptip').textContent=ent!==null&&!it.length?'Cadastre as entradas deste mês em “Editar entradas do mês”.':'Gastos pagos pelas caixinhas não entram nesta conta. O investimento conta o mínimo do mês, ou o que você aplicou, se for mais.';
+  renderInv();
   $('entlist').innerHTML=it.length?it.map((i,k)=>`<div class="r"><span>${esc(i.n)}</span><span>${brl(i.v)} <button class="edel" data-k="${k}" aria-label="Remover entrada">×</button></span></div>`).join(''):'';
 }
 async function saveEnt(items){
@@ -928,6 +962,22 @@ $('apform').addEventListener('submit',async e=>{
     if(after!==null)msg+=after===0?' Meta atingida!':' Meta em '+monthsTxt(after)+(before!==null&&before>after?' ('+monthsTxt(before-after)+' a menos)':'')+'.';
     toast(msg,()=>ref.delete())}catch(err){toast('Não salvou. Tente de novo.')}
 });
+$('invd').value=today();
+$('invform').addEventListener('submit',async e=>{
+  e.preventDefault();if(!db){toast('Este navegador não deixa salvar dados.');return}
+  const v=parse($('invv').value),t=$('invt').value;
+  if(!tits.length){toast('Cadastre um título na aba Tesouro Direto primeiro.');return}
+  if(!v){toast('Digite o valor aplicado.');$('invv').focus();return}
+  const ref=db.collection('aportes').doc();
+  try{await ref.set({valor:v,titulo:t,data:$('invd').value||today(),criado:new Date().toISOString()});
+    $('invv').value='';$('invd').value=today();toast(brl(v)+' aplicado.',()=>ref.delete())}catch(err){toast('Não salvou. Tente de novo.')}
+});
+$('saveinv').onclick=async()=>{
+  const raw=$('invmin').value.trim(),v=parse(raw);
+  if(!v&&!/^[0\s,.R$]*$/.test(raw)){toast('Valor inválido.');return}
+  if(!db){toast('Este navegador não deixa salvar dados.');return}
+  try{await db.doc('config/investimento').set({minimo:v});invMin=v;renderTop();toast('Mínimo do investimento salvo.')}catch(e){toast('Não salvou. Tente de novo.')}
+};
 $('retd').addEventListener('change',async()=>{const v=$('retd').value;if(!/^\d{4}-\d{2}$/.test(v))return;const next={...tdP,retirada:v};if(await saveTdP(next)){tdP=next;renderTd()}});
 $('tits').onclick=async e=>{
   const ed=e.target.closest('[data-tedit]');
@@ -991,8 +1041,9 @@ render();renderSet();renderPots();renderCx();renderCxSet();renderTd();renderTdSe
     if(s.exists)saldos={...saldos,...s.data()};
     if(!editing)renderPots();
   },()=>{});
-  db.collection('tesouro').onSnapshot(s=>{tits=s.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(a.criado||'').localeCompare(b.criado||''));renderTd();renderTdSet()},()=>{});
-  db.collection('aportes').onSnapshot(s=>{aps=s.docs.map(d=>({id:d.id,...d.data()}));renderTd()},()=>{});
+  db.collection('tesouro').onSnapshot(s=>{tits=s.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(a.criado||'').localeCompare(b.criado||''));renderTd();renderTdSet();renderTop()},()=>{});
+  db.collection('aportes').onSnapshot(s=>{aps=s.docs.map(d=>({id:d.id,...d.data()}));renderTd();renderTop()},()=>{});
+  db.doc('config/investimento').onSnapshot(s=>{invMin=s.exists?Number((s.data()||{}).minimo)||0:0;renderTop()},()=>{});
   db.doc('config/tesouro').onSnapshot(s=>{if(s.exists)tdP={...tdP,...s.data()};renderTd();renderTdSet()},()=>{});
   subscribe();
 })();
