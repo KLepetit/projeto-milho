@@ -1,5 +1,5 @@
 // Projeto milho: funciona sem internet. Busca a versão nova quando há conexão.
-const CACHE = 'projeto-milho-v5';
+const CACHE = 'projeto-milho-v6';
 const FILES = ['./', 'index.html', 'manifest.json', 'icon.svg', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'apple-touch-icon.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
